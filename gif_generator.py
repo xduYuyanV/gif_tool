@@ -1,7 +1,27 @@
-from PIL import Image
+from PIL import Image, ImageSequence
 import os
 
 class GifGenerator:
+    @staticmethod
+    def extract_frames(gif_path, output_dir):
+        """
+        Extract frames from a GIF file.
+        :param gif_path: Path to the source GIF file.
+        :param output_dir: Directory to save the extracted frames.
+        """
+        if not os.path.exists(output_dir):
+            os.makedirs(output_dir)
+            
+        try:
+            with Image.open(gif_path) as img:
+                for i, frame in enumerate(ImageSequence.Iterator(img)):
+                    frame_path = os.path.join(output_dir, f"frame_{i:03d}.png")
+                    frame.save(frame_path)
+            return True
+        except Exception as e:
+            print(f"Error extracting frames: {e}")
+            raise e
+
     @staticmethod
     def create_gif(image_paths, output_path, duration=0.5, loop=0, resize=None):
         """

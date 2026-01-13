@@ -4,9 +4,9 @@ from PyQt5.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                              QListWidget, QPushButton, QLabel, QFileDialog, 
                              QSpinBox, QDoubleSpinBox, QCheckBox, QGroupBox, 
                              QMessageBox, QSplitter, QAbstractItemView, QListWidgetItem,
-                             QStyleFactory, QApplication)
-from PyQt5.QtCore import Qt, QSize, QMimeData, QUrl, pyqtSignal
-from PyQt5.QtGui import QPixmap, QIcon, QDrag
+                             QStyleFactory, QApplication, QTabWidget, QLineEdit)
+from PyQt5.QtCore import Qt, QSize, QMimeData, QUrl, pyqtSignal, QThread
+from PyQt5.QtGui import QPixmap, QIcon, QDrag, QMovie
 from PIL import Image
 from gif_generator import GifGenerator
 
@@ -45,61 +45,10 @@ class DraggableListWidget(QListWidget):
         else:
             super().dropEvent(event)
 
-class MainWindow(QMainWindow):
+class GifCreatorWidget(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Python GIF 制作工具")
-        self.resize(1000, 700)
-        
-        # Apply a clean style
-        QApplication.setStyle(QStyleFactory.create("Fusion"))
-        
-        # Modern Stylesheet
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #f5f5f5;
-            }
-            QGroupBox {
-                font-weight: bold;
-                border: 1px solid #dcdcdc;
-                border-radius: 5px;
-                margin-top: 10px;
-                background-color: white;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                padding: 0 5px;
-                color: #333;
-            }
-            QPushButton {
-                background-color: #007bff;
-                color: white;
-                border-radius: 4px;
-                padding: 6px 12px;
-                font-size: 13px;
-            }
-            QPushButton:hover {
-                background-color: #0069d9;
-            }
-            QPushButton:pressed {
-                background-color: #0056b3;
-            }
-            QListWidget {
-                border: 1px solid #ccc;
-                border-radius: 4px;
-                background-color: white;
-                padding: 5px;
-            }
-            QLabel {
-                color: #333;
-            }
-        """)
-
-        self.central_widget = QWidget()
-        self.setCentralWidget(self.central_widget)
-        
-        self.layout = QHBoxLayout(self.central_widget)
+        self.layout = QHBoxLayout(self)
         
         # Splitter for resizable panels
         self.splitter = QSplitter(Qt.Horizontal)
@@ -216,7 +165,6 @@ class MainWindow(QMainWindow):
         valid_extensions = ('.png', '.jpg', '.jpeg', '.bmp', '.gif', '.tiff')
         for path in paths:
             if path.lower().endswith(valid_extensions):
-                # Check if already exists? Maybe allow duplicates for frames.
                 item = QListWidgetItem(os.path.basename(path))
                 item.setData(Qt.UserRole, path)
                 item.setToolTip(path)
@@ -280,7 +228,6 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "警告", "没有可预览的图片。")
             return
 
-        # Generate a temporary GIF for preview
         import tempfile
         temp_gif = os.path.join(tempfile.gettempdir(), "preview_temp.gif")
         
@@ -288,10 +235,6 @@ class MainWindow(QMainWindow):
         
         try:
             GifGenerator.create_gif(paths, temp_gif, duration, loop, resize)
-            
-            # Show in a dialog or the preview area
-            # Using QMovie to play gif
-            from PyQt5.QtGui import QMovie
             
             self.movie = QMovie(temp_gif)
             if self.movie.isValid():
@@ -324,4 +267,215 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, "成功", f"GIF 已保存至 {output_path}")
             except Exception as e:
                 QMessageBox.critical(self, "错误", f"生成 GIF 失败: {e}")
+
+class GifExtractorWidget(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setAcceptDrops(True)
+        self.layout = QVBoxLayout(self)
+        self.layout.setAlignment(Qt.AlignTop)
+        self.layout.setSpacing(20)
+        self.layout.setContentsMargins(20, 20, 20, 20)
+
+        # Input Area
+        self.input_group = QGroupBox("1. 选择 GIF 文件")
+        self.input_layout = QHBoxLayout(self.input_group)
+        
+        self.input_path = QLineEdit()
+        self.input_path.setReadOnly(True)
+        self.input_path.setPlaceholderText("请选择或拖入 GIF 文件...")
+        
+        self.browse_btn = QPushButton("浏览...")
+        self.browse_btn.clicked.connect(self.browse_gif)
+        
+        self.input_layout.addWidget(self.input_path)
+        self.input_layout.addWidget(self.browse_btn)
+        self.layout.addWidget(self.input_group)
+
+        # Preview Area
+        self.preview_group = QGroupBox("预览 (支持拖入文件)")
+        self.preview_layout = QVBoxLayout(self.preview_group)
+        self.preview_label = QLabel("未选择文件")
+        self.preview_label.setAlignment(Qt.AlignCenter)
+        self.preview_label.setMinimumSize(400, 300)
+        self.preview_label.setStyleSheet("background-color: #f0f0f0; border: 1px solid #ccc;")
+        self.preview_layout.addWidget(self.preview_label)
+        self.layout.addWidget(self.preview_group)
+
+        # Output Area
+        self.output_group = QGroupBox("2. 输出设置")
+        self.output_layout = QHBoxLayout(self.output_group)
+        
+        self.output_path = QLineEdit()
+        self.output_path.setReadOnly(True)
+        self.output_path.setPlaceholderText("请选择保存文件夹...")
+        
+        self.browse_out_btn = QPushButton("选择文件夹...")
+        self.browse_out_btn.clicked.connect(self.browse_output)
+        
+        self.output_layout.addWidget(self.output_path)
+        self.output_layout.addWidget(self.browse_out_btn)
+        self.layout.addWidget(self.output_group)
+
+        # Action Area
+        self.extract_btn = QPushButton("开始拆解")
+        self.extract_btn.setStyleSheet("font-weight: bold; padding: 15px; font-size: 14px;")
+        self.extract_btn.clicked.connect(self.extract_frames)
+        self.layout.addWidget(self.extract_btn)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            urls = event.mimeData().urls()
+            if urls and urls[0].toLocalFile().lower().endswith('.gif'):
+                event.accept()
+            else:
+                event.ignore()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        if event.mimeData().hasUrls():
+            urls = event.mimeData().urls()
+            if urls:
+                file_path = urls[0].toLocalFile()
+                if file_path.lower().endswith('.gif'):
+                    self.input_path.setText(file_path)
+                    self.preview_gif(file_path)
+                    # Auto set output path
+                    dir_name = os.path.dirname(file_path)
+                    base_name = os.path.splitext(os.path.basename(file_path))[0]
+                    self.output_path.setText(os.path.join(dir_name, base_name + "_frames"))
+
+    def browse_gif(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "选择 GIF 文件", "", "GIF Files (*.gif)"
+        )
+        if file_path:
+            self.input_path.setText(file_path)
+            self.preview_gif(file_path)
+            # Auto set output path to a folder named after the gif
+            dir_name = os.path.dirname(file_path)
+            base_name = os.path.splitext(os.path.basename(file_path))[0]
+            self.output_path.setText(os.path.join(dir_name, base_name + "_frames"))
+
+    def preview_gif(self, path):
+        self.movie = QMovie(path)
+        if self.movie.isValid():
+            self.preview_label.setMovie(self.movie)
+            self.movie.start()
+        else:
+            self.preview_label.setText("无法加载 GIF")
+
+    def browse_output(self):
+        dir_path = QFileDialog.getExistingDirectory(self, "选择保存文件夹")
+        if dir_path:
+            self.output_path.setText(dir_path)
+
+    def extract_frames(self):
+        gif_path = self.input_path.text()
+        output_dir = self.output_path.text()
+
+        if not gif_path or not os.path.exists(gif_path):
+            QMessageBox.warning(self, "警告", "请先选择有效的 GIF 文件。")
+            return
+        
+        if not output_dir:
+            QMessageBox.warning(self, "警告", "请选择保存文件夹。")
+            return
+
+        try:
+            GifGenerator.extract_frames(gif_path, output_dir)
+            QMessageBox.information(self, "成功", f"GIF 拆解完成！\n保存在: {output_dir}")
+            # Open the folder
+            os.startfile(output_dir)
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"拆解失败: {e}")
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Python GIF 制作工具")
+        self.resize(1000, 700)
+        
+        # Apply a clean style
+        QApplication.setStyle(QStyleFactory.create("Fusion"))
+        
+        # Modern Stylesheet
+        self.setStyleSheet("""
+            QMainWindow {
+                background-color: #f5f5f5;
+            }
+            QGroupBox {
+                font-weight: bold;
+                border: 1px solid #dcdcdc;
+                border-radius: 5px;
+                margin-top: 10px;
+                background-color: white;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                subcontrol-position: top left;
+                padding: 0 5px;
+                color: #333;
+            }
+            QPushButton {
+                background-color: #007bff;
+                color: white;
+                border-radius: 4px;
+                padding: 6px 12px;
+                font-size: 13px;
+            }
+            QPushButton:hover {
+                background-color: #0069d9;
+            }
+            QPushButton:pressed {
+                background-color: #0056b3;
+            }
+            QListWidget {
+                border: 1px solid #ccc;
+                border-radius: 4px;
+                background-color: white;
+                padding: 5px;
+            }
+            QLabel {
+                color: #333;
+            }
+            QTabWidget::pane { 
+                border: 1px solid #C2C7CB;
+                background: white;
+            }
+            QTabWidget::tab-bar {
+                left: 5px; 
+            }
+            QTabBar::tab {
+                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+                                            stop: 0 #E1E1E1, stop: 0.4 #DDDDDD,
+                                            stop: 0.5 #D8D8D8, stop: 1.0 #D3D3D3);
+                border: 1px solid #C4C4C3;
+                border-bottom-color: #C2C7CB; 
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                min-width: 8ex;
+                padding: 8px 12px;
+                margin-right: 2px;
+            }
+            QTabBar::tab:selected, QTabBar::tab:hover {
+                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+                                            stop: 0 #fafafa, stop: 0.4 #f4f4f4,
+                                            stop: 0.5 #e7e7e7, stop: 1.0 #fafafa);
+            }
+            QTabBar::tab:selected {
+                border-color: #9B9B9B;
+                border-bottom-color: #C2C7CB; 
+            }
+        """)
+
+        self.tabs = QTabWidget()
+        self.setCentralWidget(self.tabs)
+        
+        self.creator_tab = GifCreatorWidget()
+        self.extractor_tab = GifExtractorWidget()
+        
+        self.tabs.addTab(self.creator_tab, "GIF 制作")
+        self.tabs.addTab(self.extractor_tab, "GIF 拆解")
 
